@@ -37,7 +37,7 @@ pub fn setup() {
     });
 
     RESERVED_LIST.call_once(|| {
-        let mut rsv_list = Vec::new();
+        let mut rsv_list: Vec<RawRange, 32> = Vec::new();
 
         unsafe extern "C" {
             fn _skernel();
@@ -69,7 +69,30 @@ pub fn setup() {
             let _ = rsv_list.push(region);
         }
 
-        rsv_list
+        // Sort and merge overlapping regions
+        rsv_list.sort_unstable_by_key(|&(start, _)| start);
+        let mut merged: Vec<RawRange, 32> = Vec::new();
+        if let Some(first) = rsv_list.get(0) {
+            let mut current_start = first.0;
+            let mut current_end = first.0 + first.1;
+            
+            for &(start, size) in rsv_list.iter().skip(1) {
+                let end = start + size;
+                if start <= current_end {
+                    // Overlapping or adjacent, merge
+                    current_end = current_end.max(end);
+                } else {
+                    // No overlap, push current and start new
+                    let _ = merged.push((current_start, current_end - current_start));
+                    current_start = start;
+                    current_end = end;
+                }
+            }
+            // Push last region
+            let _ = merged.push((current_start, current_end - current_start));
+        }
+
+        merged
     });
 
     MMIO.call_once(|| {
